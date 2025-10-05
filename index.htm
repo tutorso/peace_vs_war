@@ -1,0 +1,360 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            overflow: hidden;
+            height: 100vh;
+            font-family: 'Arial', sans-serif;
+            background: white;
+            touch-action: none;
+        }
+        
+        .emoji {
+            position: absolute;
+            font-size: 24px;
+            pointer-events: none;
+            z-index: 20;
+            animation: float linear;
+            opacity: 0;
+        }
+        
+        @keyframes float {
+            0% {
+                transform: translateY(100vh) rotate(0deg);
+                opacity: 1;
+            }
+            100% {
+                transform: translateY(-100px) rotate(360deg);
+                opacity: 0;
+            }
+        }
+        
+        .info-panel {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            color: white;
+            padding: 15px;
+            border-radius: 10px;
+            font-size: 14px;
+            max-width: 300px;
+            min-width: 200px;
+            min-height: 80px;
+            max-height: 300px;
+            backdrop-filter: blur(5px);
+            z-index: 200;
+            transition: background-color 0.5s ease;
+            cursor: move;
+            user-select: none;
+            -webkit-user-select: none;
+            -moz-user-select: none;
+            -ms-user-select: none;
+            overflow: hidden;
+        }
+        
+        .stock-list-container {
+            max-height: 250px;
+            overflow-y: auto;
+            overflow-x: hidden;
+            padding-right: 5px;
+        }
+        
+        .stock-list-container::-webkit-scrollbar {
+            width: 6px;
+        }
+        
+        .stock-list-container::-webkit-scrollbar-track {
+            background: rgba(255, 255, 255, 0.1);
+            border-radius: 3px;
+        }
+        
+        .stock-list-container::-webkit-scrollbar-thumb {
+            background: rgba(255, 255, 255, 0.3);
+            border-radius: 3px;
+        }
+        
+        .stock-item {
+            display: flex;
+            justify-content: space-between;
+            margin: 5px 0;
+            padding: 3px 0;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.2);
+            transition: color 0.3s ease;
+            white-space: nowrap;
+        }
+        
+        .positive {
+            color: #4CAF50;
+        }
+        
+        .negative {
+            color: #F44336;
+        }
+        
+        .loading {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: white;
+            font-size: 24px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 20px;
+            border-radius: 10px;
+            z-index: 300;
+        }
+    </style>
+</head>
+<body>
+    <div class="info-panel" id="info-panel">
+        <div class="stock-list-container" id="stock-list"></div>
+    </div>
+    <div class="loading" id="loading">Fetching real-time data...</div>
+
+    <script>
+        // Weapon company stock symbols (NYSE/NASDAQ) - Boeing removed, Palantir added
+        const WEAPON_STOCKS = [
+            { symbol: 'LMT', name: 'Lockheed Martin' },
+            { symbol: 'RTX', name: 'Raytheon Technologies' },
+            { symbol: 'NOC', name: 'Northrop Grumman' },
+            { symbol: 'GD', name: 'General Dynamics' },
+            { symbol: 'PLTR', name: 'Palantir Technologies' },
+            { symbol: 'HII', name: 'Huntington Ingalls' },
+            { symbol: 'TDG', name: 'TransDigm Group' },
+            { symbol: 'LHX', name: 'L3Harris Technologies' }
+        ];
+        
+        // Emoji sets
+        const WAR_EMOJIS = ['💣', '🔫', '⚔️', '🛡️', '🚀', '✈️', '🚁', '🚢', '🎯', '💥', '🔥', '🧨', '🪖', '🎖️', '⚔️', '💣', '🔫', '🤖', '👁️', '📊'];
+        const PEACE_EMOJIS = ['🌱', '🌿', '🌳', '🌲', '🌵', '🌾', '🌺', '🌻', '🌼', '🌸', '🌷', '🍀', '🍁', '🍃', '🍂', '🍄', '🦋', '🐝', '🐞', '🐌', '💧', '☁️'];
+        
+        // DOM elements
+        const body = document.body;
+        const stockList = document.getElementById('stock-list');
+        const loading = document.getElementById('loading');
+        const infoPanel = document.getElementById('info-panel');
+        
+        // Emoji management
+        let currentEmojiType = null;
+        let emojiCount = 0;
+        const maxEmojis = 1500;
+        const emojisPerSecond = 60;
+        
+        // Create a single emoji
+        function createEmoji(isWar) {
+            if (emojiCount >= maxEmojis) return;
+            
+            const emoji = document.createElement('div');
+            emoji.className = 'emoji';
+            const emojis = isWar ? WAR_EMOJIS : PEACE_EMOJIS;
+            emoji.textContent = emojis[Math.floor(Math.random() * emojis.length)];
+            emoji.style.left = `${Math.random() * 100}%`;
+            emoji.style.fontSize = `${12 + Math.random() * 28}px`;
+            const duration = 2 + Math.random() * 3;
+            emoji.style.animationDuration = `${duration}s`;
+            emoji.style.animationDelay = '0s';
+            body.appendChild(emoji);
+            emojiCount++;
+            
+            // Remove emoji after animation completes
+            setTimeout(() => {
+                if (emoji.parentNode) {
+                    emoji.parentNode.removeChild(emoji);
+                    emojiCount--;
+                }
+            }, duration * 1000);
+        }
+        
+        // Continuous emoji stream
+        function startEmojiStream(isWar) {
+            currentEmojiType = isWar;
+            
+            const interval = setInterval(() => {
+                if (currentEmojiType !== isWar) {
+                    clearInterval(interval);
+                    return;
+                }
+                
+                const batch = Math.ceil(emojisPerSecond / 10);
+                for (let i = 0; i < batch; i++) {
+                    createEmoji(isWar);
+                }
+            }, 100);
+            
+            return interval;
+        }
+        
+        let currentStream = null;
+        
+        // Update based on market data (INVERTED: market down = peaceful, market up = war)
+        function updateDisplay(marketData) {
+            const totalChange = marketData.reduce((sum, stock) => sum + stock.changePercent, 0);
+            const avgChange = totalChange / marketData.length;
+            
+            const shouldShowWar = avgChange >= 0;
+            
+            if (currentStream === null || currentEmojiType !== shouldShowWar) {
+                if (currentStream) {
+                    clearInterval(currentStream);
+                }
+                currentStream = startEmojiStream(shouldShowWar);
+                
+                // Update panel background color to match emoji theme
+                if (shouldShowWar) {
+                    infoPanel.style.backgroundColor = 'rgba(123, 31, 162, 0.85)'; // Purple for war
+                } else {
+                    infoPanel.style.backgroundColor = 'rgba(76, 175, 80, 0.85)'; // Green for peace
+                }
+            }
+            
+            // Update stock list with enhanced colors
+            stockList.innerHTML = marketData.map(stock => {
+                const isPositive = stock.changePercent >= 0;
+                const emoji = isPositive ? '📈' : '📉';
+                return `
+                    <div class="stock-item">
+                        <span>${stock.name}</span>
+                        <span class="${isPositive ? 'positive' : 'negative'}">
+                            ${emoji} ${stock.changePercent >= 0 ? '+' : ''}${stock.changePercent.toFixed(2)}%
+                        </span>
+                    </div>
+                `;
+            }).join('');
+        }
+        
+        // Mock data generator
+        function generateMockData() {
+            return WEAPON_STOCKS.map(stock => {
+                const baseChange = (Math.random() - 0.5) * 2;
+                const volatility = Math.random() * 0.5;
+                const changePercent = baseChange + (Math.random() > 0.7 ? volatility * (Math.random() > 0.5 ? 1 : -1) : 0);
+                
+                return {
+                    symbol: stock.symbol,
+                    name: stock.name,
+                    changePercent: changePercent
+                };
+            });
+        }
+        
+        // Main update function
+        async function updateMarketData() {
+            try {
+                loading.style.display = 'block';
+                const marketData = generateMockData();
+                updateDisplay(marketData);
+                loading.style.display = 'none';
+            } catch (error) {
+                console.error('Error fetching market data', error);
+                loading.textContent = 'Error loading data...';
+                setTimeout(() => {
+                    loading.style.display = 'none';
+                }, 2000);
+            }
+        }
+        
+        // Fullscreen functionality
+        function toggleFullscreen() {
+            if (!document.fullscreenElement) {
+                document.documentElement.requestFullscreen().catch(err => {
+                    console.log(`Error attempting to enable fullscreen: ${err.message}`);
+                });
+            } else {
+                if (document.exitFullscreen) {
+                    document.exitFullscreen();
+                }
+            }
+        }
+        
+        // Draggable functionality with boundary constraints
+        function makeDraggable(element) {
+            let pos1 = 0, pos2 = 0, pos3 = 0, pos4 = 0;
+            let isDragging = false;
+            
+            const dragMouseDown = (e) => {
+                e.preventDefault();
+                // Get the mouse cursor position at startup
+                pos3 = e.clientX || (e.touches && e.touches[0] ? e.touches[0].clientX : 0);
+                pos4 = e.clientY || (e.touches && e.touches[0] ? e.touches[0].clientY : 0);
+                isDragging = true;
+                document.addEventListener('mouseup', closeDragElement);
+                document.addEventListener('mousemove', elementDrag);
+                document.addEventListener('touchend', closeDragElement);
+                document.addEventListener('touchmove', elementDrag);
+            };
+            
+            const elementDrag = (e) => {
+                if (!isDragging) return;
+                e.preventDefault();
+                // Calculate the new cursor position
+                pos1 = pos3 - (e.clientX || (e.touches && e.touches[0] ? e.touches[0].clientX : 0));
+                pos2 = pos4 - (e.clientY || (e.touches && e.touches[0] ? e.touches[0].clientY : 0));
+                pos3 = e.clientX || (e.touches && e.touches[0] ? e.touches[0].clientX : 0);
+                pos4 = e.clientY || (e.touches && e.touches[0] ? e.touches[0].clientY : 0);
+                
+                // Calculate new position
+                let newTop = element.offsetTop - pos2;
+                let newLeft = element.offsetLeft - pos1;
+                
+                // Get element dimensions
+                const elementRect = element.getBoundingClientRect();
+                const panelHeight = elementRect.height;
+                const panelWidth = elementRect.width;
+                
+                // Constrain within viewport boundaries
+                const maxX = window.innerWidth - panelWidth;
+                const maxY = window.innerHeight - panelHeight;
+                
+                newLeft = Math.max(0, Math.min(newLeft, maxX));
+                newTop = Math.max(0, Math.min(newTop, maxY));
+                
+                // Set the element's new position
+                element.style.top = newTop + "px";
+                element.style.left = newLeft + "px";
+            };
+            
+            const closeDragElement = () => {
+                isDragging = false;
+                document.removeEventListener('mouseup', closeDragElement);
+                document.removeEventListener('mousemove', elementDrag);
+                document.removeEventListener('touchend', closeDragElement);
+                document.removeEventListener('touchmove', elementDrag);
+            };
+            
+            // Add event listeners for mouse and touch
+            element.addEventListener('mousedown', dragMouseDown);
+            element.addEventListener('touchstart', dragMouseDown, { passive: false });
+        }
+        
+        // Initialize
+        function init() {
+            updateMarketData();
+            setInterval(updateMarketData, 2000); // Updated to 2 seconds
+            
+            // Add spacebar event listener
+            document.addEventListener('keydown', (event) => {
+                if (event.code === 'Space') {
+                    event.preventDefault();
+                    toggleFullscreen();
+                }
+            });
+            
+            // Make info panel draggable
+            makeDraggable(infoPanel);
+        }
+        
+        window.addEventListener('load', init);
+    </script>
+</body>
+</html>
